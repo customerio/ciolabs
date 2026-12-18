@@ -1,5 +1,11 @@
 # @ciolabs/framecast
 
+## 0.4.0
+
+### Minor Changes
+
+- [#73](https://github.com/customerio/ciolabs/pull/73) [`4d8f42d`](https://github.com/customerio/ciolabs/commit/4d8f42deaabfc362e8cf2bce3e33cbdf5d334d1d) Thanks [@pbouchon-cio](https://github.com/pbouchon-cio)! - Require `origin` and only handle messages sent by the target window. The constructor now throws when `origin` is missing instead of falling back to `'*'`, so every instance says which origin it posts to and accepts messages from. Pass `origin: '*'` explicitly for a target with no origin to name, such as a sandboxed iframe. Incoming messages are also dropped unless `event.source` is the target window, whatever the origin setting, so another window that knows the channel name can no longer send broadcasts or function calls.
+
 ## 0.3.0
 
 ### Minor Changes
