@@ -8,7 +8,12 @@ export { WritableAtom } from 'nanostores';
  * Config for the framecast
  */
 export type FramecastConfig = {
-  origin: string | null;
+  /**
+   * The origin of the target window. Outgoing messages are only delivered
+   * to it and incoming messages are only accepted from it. Pass `'*'` only
+   * when the target has no origin to name, such as a sandboxed iframe.
+   */
+  origin: string;
   channel: string | null;
   self: Window | null;
   functionTimeoutMs: number;
@@ -45,7 +50,7 @@ export class Framecast {
    * Config for the framecast.
    */
   private config: FramecastConfig = {
-    origin: null,
+    origin: '',
     channel: null,
     self: null,
     functionTimeoutMs: 10_000,
@@ -78,9 +83,13 @@ export class Framecast {
   private _queueBroadcasts = false;
   private _broadcastQueue: any[] = [];
 
-  constructor(target: Window, config?: Partial<FramecastConfig>) {
+  constructor(target: Window, config: Partial<FramecastConfig> & Pick<FramecastConfig, 'origin'>) {
     if (!target) {
       throw new Error(`Framecast must be initialized with a window object`);
+    }
+
+    if (typeof config?.origin !== 'string' || config.origin === '') {
+      throw new Error(`Framecast must be initialized with the origin of the target window`);
     }
 
     this.target = target;
@@ -102,7 +111,7 @@ export class Framecast {
    * Get the origin of the target
    */
   get origin(): string {
-    return this.config.origin ?? '*';
+    return this.config.origin;
   }
 
   /**
@@ -460,6 +469,11 @@ export class Framecast {
    */
   private async handlePostedMessage(event: MessageEvent) {
     try {
+      if (event.source !== this.target) {
+        // Message was not sent by the target window
+        return;
+      }
+
       const data = superjson.parse(event.data) as any;
       if (this.origin !== '*' && event.origin !== this.origin) {
         // Origin did not match target

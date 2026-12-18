@@ -70,7 +70,18 @@ describe('Framecast', () => {
 
   describe('construction', () => {
     it('should throw error when no target window provided', () => {
-      expect(() => new Framecast(null as any)).toThrow('Framecast must be initialized with a window object');
+      expect(() => new Framecast(null as any, { origin: '*' })).toThrow(
+        'Framecast must be initialized with a window object'
+      );
+    });
+
+    it('throws error when no origin is given', () => {
+      const message = 'Framecast must be initialized with the origin of the target window';
+
+      expect(() => new (Framecast as any)(mockTargetWindow)).toThrow(message);
+      expect(() => new (Framecast as any)(mockTargetWindow, { channel: 'custom' })).toThrow(message);
+      expect(() => new Framecast(mockTargetWindow as any, { origin: '' })).toThrow(message);
+      expect(() => new Framecast(mockTargetWindow as any, { origin: null as any })).toThrow(message);
     });
 
     it('should set up message listener on self window', () => {
@@ -110,7 +121,7 @@ describe('Framecast', () => {
       const self = createStubWindow();
       const target = createStubWindow();
 
-      new Framecast(target, { self });
+      new Framecast(target, { self, origin: '*' });
 
       expect(self.messageListeners.size).toBe(1);
     });
@@ -119,7 +130,7 @@ describe('Framecast', () => {
       const self = createStubWindow();
       const target = createStubWindow();
 
-      const instance = new Framecast(target, { self });
+      const instance = new Framecast(target, { self, origin: '*' });
       instance.destroy();
 
       expect(self.messageListeners.size).toBe(0);
@@ -129,7 +140,7 @@ describe('Framecast', () => {
       const self = createStubWindow();
 
       for (let index = 0; index < 5; index++) {
-        const instance = new Framecast(createStubWindow(), { self });
+        const instance = new Framecast(createStubWindow(), { self, origin: '*' });
         instance.destroy();
       }
 
@@ -141,6 +152,7 @@ describe('Framecast', () => {
       const target = createStubWindow();
       const instance = new Framecast(target, {
         self,
+        origin: '*',
         functionTimeoutMs: 20,
       });
 
@@ -158,7 +170,7 @@ describe('Framecast', () => {
     it('releases the target window and makes postMessage a no-op', () => {
       const self = createStubWindow();
       const target = createStubWindow();
-      const instance = new Framecast(target, { self });
+      const instance = new Framecast(target, { self, origin: '*' });
 
       instance.destroy();
       instance.broadcast({ hello: 'world' });
@@ -169,7 +181,7 @@ describe('Framecast', () => {
     it('discards queued broadcasts', async () => {
       const self = createStubWindow();
       const target = createStubWindow();
-      const instance = new Framecast(target, { self, functionTimeoutMs: 20 });
+      const instance = new Framecast(target, { self, origin: '*', functionTimeoutMs: 20 });
 
       const readyPromise = instance.waitForReady({ interval: 10, timeout: 50, queueMessages: true });
       instance.broadcast({ hello: 'queued' });
@@ -293,6 +305,56 @@ describe('Framecast', () => {
       expect(receivedData).toBeUndefined();
     });
 
+    it('prevents messages being received from a window other than the target', () => {
+      let receivedData: any;
+
+      framecast.on('broadcast', (data: any) => {
+        receivedData = data;
+      });
+
+      const messageHandler = messageHandlers.get('message');
+      const data = superjson.stringify({ data: { test: 'wrong source' }, type: 'broadcast', channel: '__framecast' });
+
+      messageHandler?.({ data, origin: 'https://example.com', source: { postMessage: vi.fn() } });
+      messageHandler?.({ data, origin: 'https://example.com', source: null });
+      expect(receivedData).toBeUndefined();
+
+      messageHandler?.({ data, origin: 'https://example.com', source: mockTargetWindow });
+      expect(receivedData).toEqual({ test: 'wrong source' });
+    });
+
+    it('does not answer function calls from a window other than the target', async () => {
+      const listener = vi.fn(async () => 'secret');
+      framecast.on('function:getSecret', listener);
+
+      const messageHandler = messageHandlers.get('message');
+      const data = superjson.stringify({ id: 'call-1', args: [], type: 'function:getSecret', channel: '__framecast' });
+
+      messageHandler?.({ data, origin: 'https://example.com', source: { postMessage: vi.fn() } });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(listener).not.toHaveBeenCalled();
+      expect(mockTargetWindow.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('prevents messages from another window when the origin is a wildcard', () => {
+      const wildcardFramecast = new Framecast(mockTargetWindow as any, {
+        self: mockSelfWindow as any,
+        origin: '*',
+      });
+
+      let receivedData: any;
+      wildcardFramecast.on('broadcast', (data: any) => {
+        receivedData = data;
+      });
+
+      const messageHandler = messageHandlers.get('message');
+      const data = superjson.stringify({ data: { test: 'wrong source' }, type: 'broadcast', channel: '__framecast' });
+      messageHandler?.({ data, origin: 'https://any-origin.com', source: { postMessage: vi.fn() } });
+
+      expect(receivedData).toBeUndefined();
+    });
+
     it('allows wildcard origin', () => {
       // Create framecast with wildcard origin
       const wildcardFramecast = new Framecast(mockTargetWindow as any, {
@@ -384,6 +446,7 @@ describe('Framecast', () => {
       const timeoutMs = 100;
       const shortTimeoutFramecast = new Framecast(mockTargetWindow as any, {
         self: mockSelfWindow as any,
+        origin: '*',
         functionTimeoutMs: timeoutMs,
       });
 
@@ -462,6 +525,7 @@ describe('Framecast', () => {
       // Create framecast with evaluate support
       const evaluateFramecast = new Framecast(newMockTargetWindow as any, {
         self: newMockSelfWindow as any,
+        origin: '*',
         supportEvaluate: true,
       });
 
@@ -485,6 +549,7 @@ describe('Framecast', () => {
             result: 'evaluated result',
           }),
           origin: '*',
+          source: newMockTargetWindow,
         };
         messageHandler(event);
       }
@@ -510,6 +575,7 @@ describe('Framecast', () => {
     it('uses custom channel when provided', () => {
       const customFramecast = new Framecast(mockTargetWindow as any, {
         self: mockSelfWindow as any,
+        origin: '*',
         channel: 'custom',
       });
 
@@ -675,25 +741,27 @@ describe('Framecast', () => {
       // Parent framecast targets iframe window
       const parentFramecast = new Framecast(mockIframeWindow as any, {
         self: mockSelfWindow as any,
+        origin: '*',
         functionTimeoutMs: 1000,
       });
 
       // Iframe framecast targets parent (mockSelfWindow)
       const iframeFramecast = new Framecast(mockSelfWindow as any, {
         self: mockIframeWindow as any,
+        origin: '*',
         functionTimeoutMs: 1000,
       });
 
       // Wire up message forwarding: when parent posts to iframe, deliver it
       mockIframeWindow.postMessage.mockImplementation((data: string, _origin: string) => {
         const handler = iframeMessageHandlers.get('message');
-        handler?.({ data, origin: '*' });
+        handler?.({ data, origin: '*', source: mockSelfWindow });
       });
 
       // Wire up message forwarding: when iframe posts to parent, deliver it
       mockSelfWindow.postMessage.mockImplementation((data: string, _origin: string) => {
         const handler = messageHandlers.get('message');
-        handler?.({ data, origin: '*' });
+        handler?.({ data, origin: '*', source: mockIframeWindow });
       });
 
       // Parent waits for ready

@@ -8,6 +8,16 @@
 npm install @ciolabs/framecast
 ```
 
+## Origin
+
+Every `Framecast` needs the `origin` of the window it talks to. Messages are only posted to that origin, and only messages sent by the target window from that origin are handled. The constructor throws when `origin` is missing.
+
+```ts
+const framecast = new Framecast(iframe.contentWindow, { origin: 'https://editor.example.com' });
+```
+
+A sandboxed iframe without `allow-same-origin` has no origin to name. Pass `origin: '*'` for those. Messages from any window other than the target are still dropped.
+
 ## Broadcasts
 
 Broadcasts allow you to send one-way communications. The `broadcast` event is emitted when a valid broadcast is received.
@@ -24,7 +34,7 @@ The only argument contains an object with a deserialized message. All data sent 
 import { Framecast } from '@ciolabs/framecast';
 
 const target = document.querySelector('iframe').contentWindow;
-const framecast = new Framecast(target);
+const framecast = new Framecast(target, { origin: 'https://example.com' });
 
 framecast.on('broadcast', (message: any) => {
   console.log(message);
@@ -37,7 +47,7 @@ framecast.on('broadcast', (message: any) => {
 import { Framecast } from '@ciolabs/framecast';
 
 const target = window.parent;
-const framecast = new Framecast(target);
+const framecast = new Framecast(target, { origin: 'https://example.com' });
 
 framecast.broadcast('Hello world');
 ```
@@ -58,7 +68,7 @@ Create a function by adding a listener for the `function:*` event where `*` is t
 import { Framecast } from '@ciolabs/framecast';
 
 const target = window.parent;
-const framecast = new Framecast(target);
+const framecast = new Framecast(target, { origin: 'https://example.com' });
 
 framecast.on('function:getElementId', selector => {
   return document.querySelector(selector).getAttribute('id');
@@ -75,7 +85,7 @@ To call the function from another frame, we use `call`. Note, that all functions
 import { Framecast } from '@ciolabs/framecast';
 
 const target = document.querySelector('iframe').contentWindow;
-const framecast = new Framecast(target);
+const framecast = new Framecast(target, { origin: 'https://example.com' });
 
 const bodyId = await framecast.call('getElementId', 'body');
 ```
@@ -135,7 +145,7 @@ The implmentation is identical in both the parent and child frames.
 ```ts
 import { Framecast } from '@ciolabs/framecast';
 
-const framecast = new Framecast(window.parent);
+const framecast = new Framecast(window.parent, { origin: 'https://parent.example.com' });
 
 const $counter = framecast.state('counter', 0);
 
@@ -154,7 +164,9 @@ document.querySelector('button').addEventListener('click', () => {
 import { Framecast } from '@ciolabs/framecast';
 import { persistentAtom, setPersistentEngine } from '@nanostores/persistent';
 
-const framecast = new Framecast(document.querySelector('iframe').contentWindow);
+const framecast = new Framecast(document.querySelector('iframe').contentWindow, {
+  origin: 'https://iframe.example.com',
+});
 
 $counter.subscribe(value => {
   console.log('counter', value);
@@ -175,7 +187,7 @@ This was inspired by playwright's [evaluate](https://playwright.dev/docs/evaluat
 import { Framecast } from '@ciolabs/framecast';
 
 const target = window.parent;
-const framecast = new Framecast(target, { supportEvaluate: true });
+const framecast = new Framecast(target, { origin: 'https://example.com', supportEvaluate: true });
 ```
 
 **Parent**
@@ -184,7 +196,7 @@ const framecast = new Framecast(target, { supportEvaluate: true });
 import { Framecast } from '@ciolabs/framecast';
 
 const target = document.querySelector('iframe').contentWindow;
-const framecast = new Framecast(target);
+const framecast = new Framecast(target, { origin: 'https://example.com' });
 
 const bodyId = await framecast.evaluate(() => document.querySelector('body').getAttribute('id'));
 ```
@@ -197,7 +209,7 @@ You can pass arguments to the function by passing them as additional arguments t
 import { Framecast } from '@ciolabs/framecast';
 
 const target = document.querySelector('iframe').contentWindow;
-const framecast = new Framecast(target);
+const framecast = new Framecast(target, { origin: 'https://example.com' });
 
 const bodyId = await framecast.evaluate(selector => document.querySelector(selector).getAttribute('id'), 'body');
 ```
@@ -225,7 +237,7 @@ evaluate<ReturnType = any>(fn: (...args: any[]) => ReturnType, ...args: any[]) =
 
 
 type FramecastConfig = {
-  origin: string | null;
+  origin: string; // required
   channel: string | null;
   self: Window | null;
   functionTimeoutMs: number;
